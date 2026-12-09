@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OMNIX</title><style>
+body{margin:0;background:#07111F;color:#F5F8FC;font:15px/1.5 system-ui}main{max-width:1000px;margin:auto;padding:16px}
+section{background:#0D1B2A;border-radius:12px;padding:16px;margin:14px 0}#net{height:340px;cursor:pointer}
+button,input{font:inherit;border-radius:8px;border:1px solid #00D4FF;padding:7px 12px;background:#07111F;color:#F5F8FC;margin:3px}
+button{cursor:pointer}.go{background:#00D4FF;color:#07111F}.row{display:flex;flex-wrap:wrap;gap:24px}.row b{display:block;font-size:26px;color:#00E5B0}
+.rep{border-left:4px solid;padding:4px 12px;margin:10px 0;animation:in .4s both}@keyframes in{from{opacity:0;transform:translateX(-12px)}}
+.bar{height:8px;background:#00D4FF;border-radius:4px;transition:width .6s}input[type=number]{width:80px}</style></head><body><main>
+<h1>OMNIX command center</h1><p>Enter an order, let the agents check it, then you decide. All data and execution are simulated.</p>
+<button class="go" onclick="demo()">Run demo</button><button onclick="reset()">Reset data</button>
+<nav id="nav"></nav><section data-p="Overview" class="row" id="kpi"></section>
+<section data-p="Overview"><div id="net"></div><div id="pick">Click a glowing node to see that agent’s latest report.</div></section>
+<section data-p="Orders"><h2>1. New order (Electric Motor Assembly)</h2><label>Customer <input id="c" value="ABC Automotive"></label><label>Units <input id="q" type="number" value="500"></label><label>Days <input id="d" type="number" value="20"></label><button class="go" onclick="make()">Run AI analysis</button>
+<p>What if: <label>supplier delay (days) <input id="dl" type="number" value="5"></label><label>price rise % <input id="pu" type="number" value="15"></label><button onclick="what()">Simulate without saving</button></p></section>
+<section data-p="Approvals"><h2>Approval center</h2><p>An order runs only after all five items are approved.</p><div id="apv"></div></section><section data-p="Insights"><h2>Risk monitor</h2><p>Scores are simple rules on synthetic data, from the latest saved analysis.</p><div id="risk"></div><a href="/api/report.pdf"><button>Download PDF report</button></a></section><section data-p="Orders"><h2>Your orders</h2><div id="orders"></div></section><section data-p="Orders"><h2>2. Agent findings</h2><div id="out">No analysis yet. Run the demo to start.</div></section>
+<section data-p="Overview"><h2>Stock (units)</h2><div id="stock"></div></section>
+<section data-p="Insights"><h2>Ask the agents</h2><input id="cmd" value="Check inventory shortages"><button onclick="ask()">Ask</button><p id="ans"></p></section>
+<section data-p="Activity"><h2>Live activity</h2><pre id="log" style="white-space:pre-wrap"></pre></section></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>
+const $=i=>document.getElementById(i),names=['Inventory','Procurement','Finance','Transport','Operations','Orchestrator'];
+let latest=[],active=-1;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+async function api(u,b,m='POST'){const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)}),j=await r.json();if(!r.ok){alert(typeof j.detail=='string'?j.detail:'Check your inputs.');throw j}return j}
+const form=()=>({customer:$('c').value,quantity:+$('q').value,days:+$('d').value});
+const card=r=>{const col=r.risk>66?'#FF5C70':r.risk>33?'#FFB547':'#00E5B0';return `<div class="rep" style="border-color:${col}"><b>${r.agent}: ${esc(r.found)}</b> (risk ${r.risk}/100, ${r.risk>66?'High':r.risk>33?'Medium':'Low'})<br>Why: ${esc(r.why)}<br>Data: ${esc(r.data)}<br>Action: ${esc(r.action)}<br>If ignored: ${esc(r.if_ignored)}${r.quotes?'<br>'+r.quotes.map(q=>`${q.name}: ₹${q.total.toLocaleString()}, ${q.days} days, ${q.reliability}%`).join('<br>'):''}</div>`};
+async function show(reps){latest=reps;$('out').innerHTML='';for(const r of reps){active=names.indexOf(r.agent);$('out').insertAdjacentHTML('beforeend',card(r));await new Promise(f=>setTimeout(f,600))}active=-1}
+async function make(){page('Orders');const o=await api('/api/orders',form()),a=await api(`/api/orders/${o.id}/analyze`);await show(a.reports);refresh()}
+async function what(){page('Orders');await show(await api('/api/simulation/what-if',{...form(),delay:+$('dl').value,price_up:+$('pu').value}));$('out').insertAdjacentHTML('afterbegin','<p>What-if result. Nothing was saved.</p>')}
+async function decide(i,d){await api(`/api/approvals/${i}/${d}`);refresh()}
+async function reset(){await api('/api/reset');latest=[];$('out').textContent='Data reset.';refresh()}
+async function demo(){await reset();$('c').value='ABC Automotive';$('q').value=500;$('d').value=30;await make()}
+async function ask(){$('ans').textContent=(await api('/api/ai/command',{text:$('cmd').value})).answer}
+async function refresh(){const s=await api('/api/dashboard',null,'GET');$('kpi').innerHTML=Object.entries(s.kpis).map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('');
+const max=Math.max(...Object.values(s.stock),...Object.values(s.reorder));$('stock').innerHTML=Object.entries(s.stock).map(([k,v])=>`<div>${k}: ${v} ${s.low.includes(k)?'(low, reorder at '+s.reorder[k]+')':''}<div class="bar" style="width:${v/max*100}%;${s.low.includes(k)?'background:#FFB547':''}"></div></div>`).join('');
+const A=await api('/api/approvals',null,'GET'),K=await api('/api/risks',null,'GET');
+$('apv').innerHTML=A.slice().reverse().map(a=>`<div class="rep" style="border-color:#00D4FF"><b>Order ${a.order}, ${a.kind}: ${a.state}</b><br>${esc(a.action)}<br>Reason: ${esc(a.reason)}<br>Finding: ${esc(a.found)}<br>${a.agent} Agent, cost ₹${a.cost.toLocaleString()}, risk ${a.risk}<br>${a.open?[['approve','Approve'],['reject','Reject'],['request-changes','Request changes']].map(([d,t])=>`<button onclick="decide('${a.id}','${d}')">${t}</button>`).join(''):''}</div>`).join('')||'Nothing to approve. Run the demo first.';
+$('orders').innerHTML=s.orders.map(o=>`<p>Order ${o.id}, ${esc(o.customer)}, ${o.quantity} units: <b>${o.status}</b> ${o.po?esc(o.po):''} ${['New','Changes requested'].includes(o.status)?`<button onclick="rerun(${o.id})">Analyze again</button>`:''}</p>`).join('')||'No orders yet.';
+$('risk').innerHTML=K.map(r=>`<div>${r.name}: ${r.score}/100 (${r.level})<div class="bar" style="width:${r.score}%"></div></div>`).join('')||'No analysis yet.'}
+async function rerun(i){await show((await api(`/api/orders/${i}/analyze`)).reports);refresh()}
+function page(p){document.querySelectorAll('[data-p]').forEach(e=>e.style.display=e.dataset.p==p?'':'none');dispatchEvent(new Event('resize'))}
+$('nav').innerHTML=['Overview','Orders','Approvals','Insights','Activity'].map(p=>`<button onclick="page('${p}')">${p}</button>`).join('');
+(function connect(){const w=new WebSocket(location.origin.replace('http','ws')+'/ws');w.onmessage=e=>$('log').textContent=JSON.parse(e.data).join('\n')||'No activity yet.';w.onclose=()=>setTimeout(connect,2000)})();
+refresh();
+function net(){const el=$('net'),sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,el.clientWidth/340,.1,100),R=new THREE.WebGLRenderer({antialias:true,alpha:true});cam.position.set(0,4,9);cam.lookAt(0,0,0);R.setSize(el.clientWidth,340);el.appendChild(R.domElement);
+const g=new THREE.Group();sc.add(g);const V=THREE.Vector3,nodes=[],pulses=[];
+const mesh=(geo,color)=>new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color,wireframe:true}));
+names.forEach((n,i)=>{const a=i/5*Math.PI*2,p=i<5?new V(Math.cos(a)*4,0,Math.sin(a)*4):new V();const m=mesh(i<5?new THREE.BoxGeometry(1,1,1):new THREE.IcosahedronGeometry(1,1),i<5?0x00D4FF:0x00E5B0);m.position.copy(p);g.add(m);nodes.push(m);
+const cv=document.createElement('canvas');cv.width=256;cv.height=64;const x=cv.getContext('2d');x.fillStyle='#fff';x.font='32px system-ui';x.textAlign='center';x.fillText(n,128,42);const t=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv)}));t.scale.set(2.4,.6,1);t.position.set(p.x,p.y+1.3,p.z);g.add(t);
+if(i<5){g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V(),p]),new THREE.LineBasicMaterial({color:0x00D4FF})));const d=new THREE.Mesh(new THREE.SphereGeometry(.12),new THREE.MeshBasicMaterial({color:0x00E5B0}));g.add(d);pulses.push([d,p])}});
+const pts=Array.from({length:300},()=>new V((Math.random()-.5)*20,(Math.random()-.5)*8,(Math.random()-.5)*14));sc.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts),new THREE.PointsMaterial({color:0x3a6a8a,size:.05})));
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(9,9);let hover=-1;
+const hit=e=>{const b=el.getBoundingClientRect();mouse.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/340*2);ray.setFromCamera(mouse,cam);const h=ray.intersectObjects(nodes)[0];return h?nodes.indexOf(h.object):-1};
+el.onpointermove=e=>hover=hit(e);el.onclick=e=>{const i=hit(e);if(i<0)return;const r=latest.find(r=>r.agent==names[i]);$('pick').innerHTML=r?card(r):names[i]+' has no report yet.'};
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+(function loop(t=0){requestAnimationFrame(loop);if(!still&&hover<0)g.rotation.y+=.002;nodes.forEach((m,i)=>{if(!still)m.rotation.y+=.01;m.scale.setScalar(i==hover||i==active?1.4:1)});pulses.forEach(([d,p],i)=>d.position.copy(p).multiplyScalar((t/2000+i/5)%1));R.render(sc,cam)})();
+addEventListener('resize',()=>{if(!el.clientWidth)return;cam.aspect=el.clientWidth/340;cam.updateProjectionMatrix();R.setSize(el.clientWidth,340)})}
+page('Overview');
+if(window.THREE)try{net()}catch(e){$('net').textContent='3D view unavailable on this device.'}
+</script></body></html>
